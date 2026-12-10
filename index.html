@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI 居家保養手勢辨識系統</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:20px;background:#f7f2ee;color:#554943;font-family:"Noto Sans TC","Microsoft JhengHei",Arial,sans-serif}.wrap{max-width:1050px;margin:auto}header{text-align:center;margin:8px 0 22px}h1{color:#98766d;font-size:clamp(22px,4vw,30px)}.sub,.note{color:#91847d;font-size:13px;line-height:1.8}.panel{background:#fff;border-radius:15px;padding:20px;margin:16px 0;box-shadow:0 4px 16px #6b51430d}h2{font-size:18px;color:#98766d;margin:0 0 14px}.camera{position:relative;background:#222;border-radius:12px;overflow:hidden;aspect-ratio:16/9}video,canvas{position:absolute;width:100%;height:100%;inset:0;object-fit:contain}canvas{pointer-events:none}.placeholder{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:white;line-height:1.8;padding:20px}.controls,.legend{display:flex;justify-content:center;gap:12px;flex-wrap:wrap;margin-top:14px}button{border:0;border-radius:9px;padding:11px 18px;font-size:14px;cursor:pointer}.primary{background:#ae887e;color:white}.secondary{background:#eee5e1;color:#665751}button:disabled{opacity:.45;cursor:not-allowed}.status{text-align:center;color:#8a7d77;font-size:14px;margin-top:12px;min-height:20px}.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#36bd91;margin-right:5px}.dot.gray{background:#999}.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:9px}.step{background:#faf6f3;color:#886d65;border:1px solid #eaded8}.step.active{background:#ae887e;color:white}.result{background:#f8f3f0;padding:13px;border-radius:10px;line-height:1.9;font-size:14px}.points{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:9px}.point{background:#faf6f3;padding:10px;border-radius:8px;display:flex;justify-content:space-between;gap:7px;font-size:13px}.point strong{color:#98766d}.point.low{background:#eee;color:#999}.point.low strong{color:#999}@media(max-width:620px){body{padding:10px}.panel{padding:13px}.steps{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body><main class="wrap">
+<header><h1>AI 居家保養手勢辨識系統</h1><div class="sub">AI 人體骨架與手部動作觀察｜居家美容保養應用</div></header>
+<section class="panel"><h2>即時攝影機與骨架辨識</h2><div class="camera"><video id="video" autoplay playsinline muted></video><canvas id="canvas"></canvas><div class="placeholder" id="placeholder">按下「開啟攝影機」開始<br>請讓上半身及雙手保持在鏡頭範圍內</div></div><div class="controls"><button class="primary" id="start">開啟攝影機</button><button class="secondary" id="stop" disabled>停止攝影機</button></div><div class="status" id="status">系統尚未啟動</div><div class="legend"><span><i class="dot"></i>信心值 ≥ 0.5</span><span><i class="dot gray"></i>信心值 &lt; 0.5</span></div></section>
+<section class="panel"><h2>居家保養步驟</h2><div class="steps"><button class="step active" data-step="化粧水輕拍">化粧水輕拍</button><button class="step" data-step="精華液塗抹">精華液塗抹</button><button class="step" data-step="乳液／乳霜推勻">乳液／乳霜推勻</button><button class="step" data-step="輕拍吸收">輕拍吸收</button></div><div class="result" style="margin-top:14px"><div><b>選擇的保養步驟：</b><span id="stepName">化粧水輕拍</span></div><div><b>目前觀察結果：</b><span id="action">等待攝影機啟動</span></div><div><b>手部與臉部位置：</b><span id="near">尚未偵測</span></div><div><b>手部辨識：</b><span id="hands">尚未偵測</span></div></div><p class="note">系統以手腕與鼻子距離、手部關鍵點移動作為觀察線索。四種步驟由使用者選擇，系統不會單憑骨架確認實際使用的產品或手指是否接觸皮膚。</p></section>
+<section class="panel"><h2>COCO 標準 17 個關節資訊</h2><div class="points" id="points"></div><p class="note">低於 0.5 的關節點以灰色顯示；未偵測到人體時信心值顯示為 0.00。</p></section>
+<section class="panel"><h2>化粧品科系應用</h2><p class="note">本系統結合人體姿勢與手部關鍵點辨識，觀察居家保養時雙手靠近臉部的情形及手部移動變化，作為美容保養動作教學與人體工學觀察的輔助工具。辨識結果僅供學習參考，並非皮膚或健康診斷。</p></section>
+</main>
+<script type="module">
+import{FilesetResolver,PoseLandmarker,HandLandmarker}from"https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+const $=id=>document.getElementById(id),video=$("video"),canvas=$("canvas"),ctx=canvas.getContext("2d");
+const P=[["鼻子",0],["左眼",2],["右眼",5],["左耳",7],["右耳",8],["左肩",11],["右肩",12],["左手肘",13],["右手肘",14],["左手腕",15],["右手腕",16],["左髖",23],["右髖",24],["左膝",25],["右膝",26],["左腳踝",27],["右腳踝",28]];
+const L=[[0,1],[0,2],[1,3],[2,4],[5,6],[5,7],[7,9],[6,8],[8,10],[5,11],[6,12],[11,12],[11,13],[13,15],[12,14],[14,16]];
+let poseModel,handModel,stream,active=false,raf=0,last=-1,step="化粧水輕拍",history=[];
+P.forEach(([name],i)=>{let d=document.createElement("div");d.className="point";d.id="p"+i;d.innerHTML=`<span><strong>${i}</strong> ${name}</span><span>0.00</span>`;$("points").append(d)});
+document.querySelectorAll(".step").forEach(b=>b.onclick=()=>{document.querySelectorAll(".step").forEach(x=>x.classList.remove("active"));b.classList.add("active");step=b.dataset.step;$("stepName").textContent=step});
+const conf=p=>p?Math.max(0,Math.min(1,p.visibility??0,p.presence??1)):0;
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+async function load(){
+ $("status").textContent="正在載入 AI 模型…";
+ const vision=await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+ poseModel=await PoseLandmarker.createFromOptions(vision,{baseOptions:{modelAssetPath:"https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",delegate:"GPU"},runningMode:"VIDEO",numPoses:1,minPoseDetectionConfidence:.5,minPosePresenceConfidence:.5,minTrackingConfidence:.5});
+ handModel=await HandLandmarker.createFromOptions(vision,{baseOptions:{modelAssetPath:"https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",delegate:"GPU"},runningMode:"VIDEO",numHands:2,minHandDetectionConfidence:.5,minHandPresenceConfidence:.5,minTrackingConfidence:.5});
+}
+async function start(){
+ $("start").disabled=true;
+ try{
+  if(!navigator.mediaDevices?.getUserMedia)throw Error("請使用 HTTPS 或 localhost 開啟網頁，並確認瀏覽器支援攝影機。");
+  if(!poseModel)await load();
+  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user",width:{ideal:1280},height:{ideal:720}},audio:false});
+  video.srcObject=stream;await new Promise(r=>video.onloadedmetadata=r);await video.play();
+  canvas.width=video.videoWidth;canvas.height=video.videoHeight;$("placeholder").style.display="none";
+  active=true;$("stop").disabled=false;$("status").textContent="辨識中：請在鏡頭前示範保養手勢";loop();
+ }catch(e){console.error(e);$("status").textContent="啟動失敗："+e.message;$("start").disabled=false}
+}
+function updateList(lms){
+ P.forEach(([name,index],i)=>{let c=lms?conf(lms[index]):0,el=$("p"+i);el.classList.toggle("low",c<.5);el.lastElementChild.textContent=c.toFixed(2)});
+}
+function drawPose(lms){
+ let q=P.map(([n,i])=>({x:lms[i].x*canvas.width,y:lms[i].y*canvas.height,c:conf(lms[i])}));updateList(lms);
+ L.forEach(([a,b])=>{if(q[a].c<.5||q[b].c<.5)return;ctx.beginPath();ctx.moveTo(q[a].x,q[a].y);ctx.lineTo(q[b].x,q[b].y);ctx.strokeStyle="#36bd91";ctx.lineWidth=3;ctx.stroke()});
+ q.forEach((p,i)=>{let low=p.c<.5,label=`${i} ${P[i][0]} ${p.c.toFixed(2)}`,x=p.x+9,y=p.y-12;ctx.beginPath();ctx.arc(p.x,p.y,5.5,0,Math.PI*2);ctx.fillStyle=low?"#999":"#36bd91";ctx.fill();ctx.strokeStyle="#fff";ctx.lineWidth=1.5;ctx.stroke();ctx.font="13px Arial";let w=ctx.measureText(label).width;ctx.fillStyle="#24201ecc";ctx.fillRect(x-3,y-10,w+6,19);ctx.fillStyle=low?"#ddd":"#fff";ctx.fillText(label,x,y)});
+}
+function loop(){
+ if(!active)return;
+ if(video.readyState>=2&&video.currentTime!==last){
+  last=video.currentTime;let t=performance.now(),pr=poseModel.detectForVideo(video,t),hr=handModel.detectForVideo(video,t);
+  ctx.clearRect(0,0,canvas.width,canvas.height);let pose=pr.landmarks?.[0]||null,hands=hr.landmarks||[];
+  if(pose)drawPose(pose);else updateList(null);
+  hands.forEach(hand=>hand.forEach(p=>{ctx.beginPath();ctx.arc(p.x*canvas.width,p.y*canvas.height,2.2,0,Math.PI*2);ctx.fillStyle="#edbda6";ctx.fill()}));
+  analyze(pose,hands,t);
+ }
+ raf=requestAnimationFrame(loop);
+}
+function analyze(pose,hands,t){
+ $("hands").textContent=hands.length+" 隻手";
+ if(!pose){$("action").textContent="尚未偵測到人體，請調整站位";$("near").textContent="尚未偵測";history=[];return}
+ let nose=pose[0],sw=dist(pose[11],pose[12]),w=[pose[15],pose[16]],near=w.some(p=>conf(p)>=.5&&conf(nose)>=.5&&dist(p,nose)<sw*.85);
+ $("near").textContent=near?"至少一隻手靠近臉部":"雙手尚未靠近臉部";
+ if(!hands.length){$("action").textContent=near?"手已靠近臉部，請讓手掌進入鏡頭":"尚未偵測到手部";return}
+ let centers=hands.map(h=>[0,5,9,13,17].reduce((a,i)=>({x:a.x+h[i].x/5,y:a.y+h[i].y/5}),{x:0,y:0}));
+ let c=centers.reduce((a,p)=>({x:a.x+p.x/centers.length,y:a.y+p.y/centers.length}),{x:0,y:0});
+ history.push({t,x:c.x,y:c.y});history=history.filter(p=>t-p.t<1600);let move=0,reverse=0;
+ for(let i=1;i<history.length;i++){move+=dist(history[i],history[i-1]);if(i>1){let a=history[i-1].x-history[i-2].x,b=history[i].x-history[i-1].x;if(a*b<0&&Math.abs(a)+Math.abs(b)>.008)reverse++}}
+ let msg="已偵測到手部，正在觀察移動";
+ if(near&&history.length>=5){if(move>.045&&reverse>=2)msg="觀察到反覆移動，可能為塗抹或推勻";else if(move>.025)msg="觀察到手部移動，可能為塗抹動作";else msg="雙手靠近臉部且移動較少，可能為輕拍或停留"}
+ $("action").textContent=step+"｜"+msg;
+}
+function stop(){
+ active=false;cancelAnimationFrame(raf);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;
+ ctx.clearRect(0,0,canvas.width,canvas.height);updateList(null);$("placeholder").style.display="grid";$("status").textContent="攝影機已停止";$("action").textContent="等待攝影機啟動";$("near").textContent="尚未偵測";$("hands").textContent="尚未偵測";history=[];$("start").disabled=false;$("stop").disabled=true;
+}
+$("start").onclick=start;$("stop").onclick=stop;
+</script>
+</body></html>
